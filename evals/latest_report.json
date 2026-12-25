@@ -1,0 +1,38 @@
+{
+  "base_url": "http://127.0.0.1:8000",
+  "intents_evaluated": 2,
+  "unique_intent_texts": 2,
+  "task_success_count": 2,
+  "task_success_rate": 1.0,
+  "constraint_violations": 0,
+  "avg_tool_calls": 3,
+  "avg_latency_ms": 9996.4,
+  "p95_latency_ms": 13178.6,
+  "total_cost_usd": 0.010553,
+  "results": [
+    {
+      "id": 1,
+      "city": "Bengaluru",
+      "diet": "veg",
+      "text": "order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian",
+      "passed": true,
+      "violations": [],
+      "tool_calls": 4,
+      "latency_ms": 13178.6,
+      "cost_usd": 0.007489,
+      "reply_preview": "I've found a great spicy option for you that fits your budget, arrives quickly, and is completely peanut-free and vegetarian:\n\n**Restaurant:** Urban Junction 109 (Street Food)\n- **Dish:** Pav Bhaji (S"
+    },
+    {
+      "id": 2,
+      "city": "Mumbai",
+      "diet": "jain",
+      "text": "get me a light jain lunch",
+      "passed": true,
+      "violations": [],
+      "tool_calls": 2,
+      "latency_ms": 6814.1,
+      "cost_usd": 0.003064,
+      "reply_preview": "Would you prefer a light **Quinoa Salad (Special)** (\u20b9270) or a comforting **Millet Khichdi (Special)** (\u20b9270) from Dosa Point 38?"
+    }
+  ]
+}

@@ -1,0 +1,118 @@
+"""Idempotent database seeder preserving exact dataset IDs (R001-R120, D0001-D3000)."""
+
+from __future__ import annotations
+
+import json
+import uuid
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from backend.config import (
+    CITY_DEFAULT_COORDS,
+    DATASET_DIR,
+    DEMO_USER_EMAIL,
+    DEMO_USER_PASSWORD,
+)
+from backend.database import Base, SessionLocal, engine
+from backend.models import Dish, Restaurant, User
+from backend.security import hash_password
+
+
+def seed_database(db: Session, *, create_demo_user: bool = True) -> dict[str, int]:
+    """Load restaurants.json, dishes.json, and an optional demo user idempotently."""
+    restaurants_data = json.loads((DATASET_DIR / "restaurants.json").read_text(encoding="utf-8"))
+    dishes_data = json.loads((DATASET_DIR / "dishes.json").read_text(encoding="utf-8"))
+
+    existing_rest_ids = set(db.scalars(select(Restaurant.id)).all())
+    added_restaurants = 0
+    for r in restaurants_data:
+        if r["id"] in existing_rest_ids:
+            continue
+        db.add(
+            Restaurant(
+                id=r["id"],
+                name=r["name"],
+                city=r["city"],
+                cuisine=r["cuisine"],
+                description=r.get("description", ""),
+                lat=float(r["lat"]),
+                lng=float(r["lng"]),
+                rating=float(r["rating"]),
+                open_hours=r["open_hours"],
+                is_open=bool(r["is_open"]),
+                price_band=int(r["price_band"]),
+            )
+        )
+        added_restaurants += 1
+
+    # Flush restaurants before inserting dishes to satisfy foreign key constraints.
+    db.flush()
+
+    existing_dish_ids = set(db.scalars(select(Dish.id)).all())
+    added_dishes = 0
+    for d in dishes_data:
+        if d["id"] in existing_dish_ids:
+            continue
+        db.add(
+            Dish(
+                id=d["id"],
+                restaurant_id=d["restaurant_id"],
+                name=d["name"],
+                veg_type=d["veg_type"],
+                jain_friendly=bool(d["jain_friendly"]),
+                spice_level=int(d["spice_level"]),
+                allergens=list(d.get("allergens") or []),
+                price=int(d["price"]),
+                prep_minutes=int(d["prep_minutes"]),
+                rating=float(d["rating"]),
+            )
+        )
+        added_dishes += 1
+
+    added_demo = 0
+    if create_demo_user:
+        demo = db.scalars(select(User).where(User.email == DEMO_USER_EMAIL)).first()
+        if not demo:
+            lat, lng = CITY_DEFAULT_COORDS["Bengaluru"]
+            db.add(
+                User(
+                    id=str(uuid.uuid4()),
+                    email=DEMO_USER_EMAIL,
+                    password_hash=hash_password(DEMO_USER_PASSWORD),
+                    name="Demo Diner",
+                    address="MG Road, Indiranagar, Bengaluru",
+                    city="Bengaluru",
+                    lat=lat,
+                    lng=lng,
+                    diet="veg",
+                    allergens=["peanut"],
+                    default_budget=500,
+                    is_eval_user=False,
+                )
+            )
+            added_demo = 1
+
+    db.commit()
+
+    total_restaurants = db.scalar(select(func.count(Restaurant.id))) or 0
+    total_dishes = db.scalar(select(func.count(Dish.id))) or 0
+    return {
+        "added_restaurants": added_restaurants,
+        "added_dishes": added_dishes,
+        "added_demo_user": added_demo,
+        "total_restaurants": total_restaurants,
+        "total_dishes": total_dishes,
+    }
+
+
+def init_and_seed() -> dict[str, int]:
+    """Create tables if missing and seed dataset idempotently."""
+    Base.metadata.create_all(bind=engine)
+    with SessionLocal() as db:
+        return seed_database(db)
+
+
+if __name__ == "__main__":
+    result = init_and_seed()
+    print(f"Seed complete: {result}")
