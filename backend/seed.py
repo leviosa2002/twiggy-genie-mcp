@@ -116,8 +116,10 @@ def seed_database(db: Session, *, create_demo_user: bool = True) -> dict[str, in
 
 
 def init_and_seed() -> dict[str, int]:
-    """Create tables if missing and seed dataset idempotently."""
+    """Create tables if missing and seed dataset idempotently with clear progress logs."""
+    print("  -> Running Base.metadata.create_all...", flush=True)
     Base.metadata.create_all(bind=engine)
+    print("  -> Tables ready. Checking seed rows...", flush=True)
     with SessionLocal() as db:
         return seed_database(db)
 

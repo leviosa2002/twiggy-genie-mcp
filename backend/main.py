@@ -10,7 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 
 from backend.config import AUTO_SEED, FRONTEND_DIR
-from backend.database import SessionLocal
+from backend.database import DB_TARGET_LABEL, SessionLocal
 from backend.guardrails import GuardrailError
 from backend.mcp_server import McpAuthMiddlewareApp, create_mcp_http_app
 from backend.routers import auth, chat, commerce
@@ -21,10 +21,15 @@ app: McpAuthMiddlewareApp
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    print(f"DB target: {DB_TARGET_LABEL}", flush=True)
     if AUTO_SEED:
         print("Checking/seeding database...", flush=True)
-        seed_result = init_and_seed()
-        print(f"Database ready: {seed_result}", flush=True)
+        try:
+            seed_result = init_and_seed()
+            print(f"Database ready: {seed_result}", flush=True)
+        except Exception as exc:
+            print(f"DATABASE INIT ERROR: {type(exc).__name__}: {exc}", flush=True)
+            raise
     # Create a fresh MCP Streamable HTTP app per lifespan so session_manager.run() is always fresh.
     mcp_http_app = create_mcp_http_app()
     app.set_mcp_app(mcp_http_app)

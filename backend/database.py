@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import ssl
 from collections.abc import Generator
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -12,30 +13,43 @@ from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 from backend.config import DATABASE_URL
 
 
-def _normalize_database_url(raw_url: str) -> tuple[str, dict]:
-    """Convert Neon/Render Postgres URLs to pure-Python pg8000 driver cleanly."""
-    if raw_url.startswith("sqlite"):
-        return raw_url, {"check_same_thread": False}
+def _has_module(name: str) -> bool:
+    return importlib.util.find_spec(name) is not None
 
-    # Normalize scheme to postgresql+pg8000://
-    parts = urlsplit(raw_url)
-    scheme = parts.scheme
-    if scheme in ("postgres", "postgresql", "postgresql+psycopg", "postgresql+psycopg2"):
-        scheme = "postgresql+pg8000"
 
-    # Strip query params pg8000 does not understand (e.g. sslmode, channel_binding)
+def _normalize_database_url(raw_url: str) -> tuple[str, dict, str]:
+    """Normalize SQLite / Neon Postgres URLs (prefer psycopg v3 on Render, fallback to pg8000)."""
+    cleaned_raw = raw_url.strip().strip('"').strip("'")
+    if cleaned_raw.startswith("sqlite"):
+        return cleaned_raw, {"check_same_thread": False}, "sqlite"
+
+    parts = urlsplit(cleaned_raw)
     query_pairs = parse_qsl(parts.query, keep_blank_values=True)
+
+    if _has_module("psycopg"):
+        # psycopg v3 natively supports Neon sslmode/channel_binding; prepare_threshold=None works with -pooler.
+        scheme = "postgresql+psycopg"
+        has_sslmode = any(k.lower() == "sslmode" for k, _ in query_pairs)
+        if not has_sslmode and "neon.tech" in (parts.hostname or ""):
+            query_pairs.append(("sslmode", "require"))
+        clean_url = urlunsplit((scheme, parts.netloc, parts.path, urlencode(query_pairs), parts.fragment))
+        connect_args: dict = {"connect_timeout": 15, "prepare_threshold": None}
+        label = f"psycopg -> {parts.hostname}:{parts.port or 5432}{parts.path}"
+        return clean_url, connect_args, label
+
+    # Fallback: pure-Python pg8000 driver (strip params pg8000 doesn't parse).
+    scheme = "postgresql+pg8000"
     use_ssl = any(k.lower() == "sslmode" and v.lower() != "disable" for k, v in query_pairs)
     filtered = [(k, v) for k, v in query_pairs if k.lower() not in ("sslmode", "channel_binding")]
     clean_url = urlunsplit((scheme, parts.netloc, parts.path, urlencode(filtered), parts.fragment))
-
-    connect_args: dict = {}
-    if use_ssl or "neon.tech" in parts.netloc:
+    connect_args = {"timeout": 15}
+    if use_ssl or "neon.tech" in (parts.hostname or ""):
         connect_args["ssl_context"] = ssl.create_default_context()
-    return clean_url, connect_args
+    label = f"pg8000 -> {parts.hostname}:{parts.port or 5432}{parts.path}"
+    return clean_url, connect_args, label
 
 
-SQLALCHEMY_URL, CONNECT_ARGS = _normalize_database_url(DATABASE_URL)
+SQLALCHEMY_URL, CONNECT_ARGS, DB_TARGET_LABEL = _normalize_database_url(DATABASE_URL)
 
 engine_kwargs: dict = {
     "connect_args": CONNECT_ARGS,
