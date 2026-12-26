@@ -74,6 +74,31 @@ function prettyAllergen(a) {
   return a.replace(/_/g, " ");
 }
 
+function formatINR(amount) {
+  return `₹${Number(amount || 0).toLocaleString("en-IN")}`;
+}
+
+function recomputeCartTotals(cart) {
+  if (!cart || !cart.items) return cart;
+  let total = 0;
+  let count = 0;
+  for (const it of cart.items) {
+    it.line_total = it.quantity * it.unit_price;
+    total += it.line_total;
+    count += it.quantity;
+  }
+  cart.item_count = count;
+  cart.subtotal = total;
+  cart.total = total;
+  cart.requires_high_value_confirm = total > 2000;
+  if (!cart.items.length) cart.restaurant = null;
+  return cart;
+}
+
+function cloneCart(cart) {
+  return cart ? JSON.parse(JSON.stringify(cart)) : { items: [], item_count: 0, total: 0, subtotal: 0, delivery_fee: 0, restaurant: null };
+}
+
 function renderAllergenChips(containerId, selected = []) {
   const container = $(containerId);
   container.replaceChildren();
@@ -335,7 +360,7 @@ function renderMenuModal() {
             type: "button",
             class: "btn btn--sm btn--primary",
             text: "+ Add",
-            onclick: () => addDishToCart(d.id, d.name),
+            onclick: () => addDishToCart(d.id, d.name, false, d),
           });
 
     const row = el(
@@ -373,7 +398,24 @@ async function loadCart() {
   }
 }
 
-async function addDishToCart(dishId, dishName, replaceCart = false) {
+async function addDishToCart(dishId, dishName, replaceCart = false, dishMeta = null) {
+  const snapshot = cloneCart(state.cart);
+  const canOptimistic =
+    dishMeta &&
+    (replaceCart || !state.cart?.restaurant || state.cart.restaurant.id === dishMeta.restaurant_id);
+
+  if (canOptimistic) {
+    const next = replaceCart ? { items: [], item_count: 0, total: 0, subtotal: 0, delivery_fee: 0, restaurant: state.activeMenu?.restaurant || null, eta_minutes: dishMeta.eta_minutes } : cloneCart(state.cart);
+    if (!next.restaurant && state.activeMenu?.restaurant) next.restaurant = state.activeMenu.restaurant;
+    const existing = next.items.find((it) => it.dish_id === dishId);
+    if (existing) existing.quantity += 1;
+    else next.items.push({ dish_id: dishId, name: dishName, quantity: 1, unit_price: dishMeta.price, line_total: dishMeta.price });
+    state.cart = recomputeCartTotals(next);
+    state.activePreview = null;
+    renderCart();
+    if (state.activeMenu) renderMenuModal();
+  }
+
   try {
     state.cart = await api("/api/cart/items", {
       method: "POST",
@@ -382,11 +424,14 @@ async function addDishToCart(dishId, dishName, replaceCart = false) {
     state.activePreview = null;
     renderCart();
     if (state.activeMenu) renderMenuModal();
-    toast(`Added ${dishName} to cart`, "ok");
+    if (!canOptimistic) toast(`Added ${dishName} to cart`, "ok");
   } catch (err) {
+    state.cart = snapshot;
+    renderCart();
+    if (state.activeMenu) renderMenuModal();
     if (err.code === "different_restaurant") {
       if (confirm(err.message)) {
-        return addDishToCart(dishId, dishName, true);
+        return addDishToCart(dishId, dishName, true, dishMeta);
       }
       return;
     }
@@ -395,6 +440,18 @@ async function addDishToCart(dishId, dishName, replaceCart = false) {
 }
 
 async function changeQty(dishId, newQty) {
+  const snapshot = cloneCart(state.cart);
+  const next = cloneCart(state.cart);
+  const target = next.items.find((it) => it.dish_id === dishId);
+  if (target) {
+    if (newQty <= 0) next.items = next.items.filter((it) => it.dish_id !== dishId);
+    else target.quantity = newQty;
+    state.cart = recomputeCartTotals(next);
+    state.activePreview = null;
+    renderCart();
+    if (state.activeMenu) renderMenuModal();
+  }
+
   try {
     state.cart = await api(`/api/cart/items/${encodeURIComponent(dishId)}`, {
       method: "PUT",
@@ -404,6 +461,9 @@ async function changeQty(dishId, newQty) {
     renderCart();
     if (state.activeMenu) renderMenuModal();
   } catch (err) {
+    state.cart = snapshot;
+    renderCart();
+    if (state.activeMenu) renderMenuModal();
     toast(err.message, "error");
   }
 }
@@ -420,17 +480,29 @@ async function clearCart() {
   }
 }
 
-async function requestPreview() {
+async function requestPreview(btn) {
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "Loading…";
+  }
   try {
     state.activePreview = await api("/api/orders/preview", { method: "POST" });
     renderCart();
   } catch (err) {
     toast(err.message, "error");
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = "Preview Order";
+    }
   }
 }
 
-async function submitOrder(confirmHighValue) {
+async function submitOrder(confirmHighValue, btn) {
   if (!state.activePreview) return;
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "Placing order…";
+  }
   try {
     const order = await api("/api/orders", {
       method: "POST",
@@ -446,6 +518,10 @@ async function submitOrder(confirmHighValue) {
     showView("orders");
   } catch (err) {
     toast(err.message, "error");
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = "Confirm & Place Order";
+    }
   }
 }
 
@@ -483,7 +559,7 @@ function renderMiniCart(cart) {
       "div",
       { class: "total-row", style: "border-top:1px dashed var(--border);padding-top:0.5rem;margin-top:0.25rem;font-size:0.95rem;" },
       el("span", { text: "Total" }),
-      el("span", { text: `₹${cart.total}` })
+      el("span", { text: formatINR(cart.total) })
     )
   );
   if (cart.requires_high_value_confirm) {
@@ -541,21 +617,20 @@ function renderCart() {
     previewBox.appendChild(el("div", { style: "font-weight:700;", text: `Order preview ready` }));
     previewBox.appendChild(el("div", { text: `Confirmation ID: ${pv.confirmation_id}` }));
     previewBox.appendChild(el("div", { text: `Deliver to: ${pv.delivery_address}` }));
-    previewBox.appendChild(el("div", { text: `Estimated arrival: ${pv.eta_minutes} min · Total: ₹${pv.total}` }));
+    previewBox.appendChild(el("div", { text: `Estimated arrival: ${pv.eta_minutes} min · Total: ${formatINR(pv.total)}` }));
     if (pv.requires_high_value_confirm) {
       previewBox.appendChild(el("div", { class: "warn-banner", text: pv.warning }));
       previewBox.appendChild(
         el("label", { class: "toggle-chip" }, highValueCb, el("span", { text: "Yes, confirm this order above ₹2,000" }))
       );
     }
-    previewBox.appendChild(
-      el("button", {
-        type: "button",
-        class: "btn btn--primary btn--full",
-        text: "Confirm & Place Order",
-        onclick: () => submitOrder(pv.requires_high_value_confirm ? highValueCb.checked : false),
-      })
-    );
+    const confirmBtn = el("button", {
+      type: "button",
+      class: "btn btn--primary btn--full",
+      text: "Confirm & Place Order",
+      onclick: () => submitOrder(pv.requires_high_value_confirm ? highValueCb.checked : false, confirmBtn),
+    });
+    previewBox.appendChild(confirmBtn);
   } else {
     previewBox.classList.add("is-hidden");
   }
@@ -564,20 +639,27 @@ function renderCart() {
     footer.appendChild(
       el("div", {
         class: "warn-banner",
-        text: `Total ₹${cart.total} is above ₹2,000 — an extra confirmation is required before placing.`,
+        text: `Total ${formatINR(cart.total)} is above ₹2,000 — an extra confirmation is required before placing.`,
       })
     );
   }
 
   footer.appendChild(
-    el("div", { class: "total-row" }, el("span", { text: "Total" }), el("span", { text: `₹${cart.total}` }))
+    el("div", { class: "total-row" }, el("span", { text: "Total" }), el("span", { text: formatINR(cart.total) }))
   );
+  const previewBtn = el("button", {
+    type: "button",
+    class: "btn btn--primary",
+    style: "flex:1;",
+    text: "Preview Order",
+    onclick: () => requestPreview(previewBtn),
+  });
   footer.appendChild(
     el(
       "div",
       { style: "display:flex;gap:0.5rem;" },
       el("button", { type: "button", class: "btn btn--soft btn--sm", text: "Clear", onclick: clearCart }),
-      el("button", { type: "button", class: "btn btn--primary", style: "flex:1;", text: "Preview Order", onclick: requestPreview })
+      previewBtn
     )
   );
 }

@@ -540,7 +540,7 @@ def preview_order(db: Session, user: User) -> dict:
         "high_value_threshold": HIGH_VALUE_THRESHOLD,
         "requires_high_value_confirm": high_value,
         "warning": (
-            f"Order total ₹{total} exceeds ₹{HIGH_VALUE_THRESHOLD}. "
+            f"Order total ₹{total:,} exceeds ₹{HIGH_VALUE_THRESHOLD:,}. "
             "Explicit re-confirmation is required (confirm_high_value=true) before placing this order."
             if high_value
             else None
