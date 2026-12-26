@@ -79,7 +79,8 @@ def build_system_prompt(user: User, cart_snapshot: dict[str, Any]) -> str:
         "   - If preview_order returns requires_high_value_confirm=true (total > INR 2000), explicitly warn the user "
         "that the total exceeds INR 2,000 and wait for a SECOND explicit confirmation before calling "
         "place_order(confirmation_id=..., confirm_high_value=true).\n"
-        "6. Keep replies crisp, warm, and easy to scan (prices in INR)."
+        "6. Be tool-efficient: inspect at most 2–3 relevant restaurants per turn before answering or suggesting alternatives (never loop through the whole list).\n"
+        "7. Keep replies crisp, warm, and easy to scan (prices in INR)."
     )
 
 
@@ -182,25 +183,52 @@ async def run_agent_turn(
 
     yield ("status", {"message": "Thinking…", "conversation_id": conv_id})
 
-    async with httpx.AsyncClient(timeout=45.0) as client:
-        for _step in range(LLM_MAX_TOOL_STEPS):
+    async with httpx.AsyncClient(timeout=httpx.Timeout(connect=10.0, read=25.0, write=10.0, pool=10.0)) as client:
+        for step in range(LLM_MAX_TOOL_STEPS):
             data: dict[str, Any] | None = None
             last_error: tuple[str, str] | None = None
+            is_final_step = step == LLM_MAX_TOOL_STEPS - 1
+
+            # On the final allowed step, omit tools entirely and ask for a concise summary
+            # so the model cannot emit another tool_call and waste all gathered results.
+            if is_final_step:
+                messages.append(
+                    {
+                        "role": "system",
+                        "content": (
+                            "Tool limit reached. Do NOT call any tools. Concisely answer the user "
+                            "using ONLY what you already found above (clearly state if an item was not "
+                            "found in their city, and suggest a safe alternative or ask one clarifying question)."
+                        ),
+                    }
+                )
 
             for cand_model in candidate_models:
-                for attempt in range(2):
-                    payload = {
+                rate_limited = False
+                for attempt in range(3):
+                    payload: dict[str, Any] = {
                         "model": cand_model,
                         "messages": messages,
-                        "tools": OPENAI_TOOL_DEFINITIONS,
-                        "tool_choice": "auto",
                         "temperature": 0.2,
                     }
+                    if not is_final_step:
+                        payload["tools"] = OPENAI_TOOL_DEFINITIONS
+                        payload["tool_choice"] = "auto"
                     try:
                         resp = await client.post(f"{base_url}/chat/completions", headers=headers, json=payload)
-                        if resp.status_code in (429, 503, 504):
+                        if resp.status_code == 429:
+                            rate_limited = True
+                            retry_after = resp.headers.get("retry-after")
+                            try:
+                                wait_s = min(15.0, max(2.0, float(retry_after))) if retry_after else 3.0 * (attempt + 1)
+                            except ValueError:
+                                wait_s = 3.0 * (attempt + 1)
+                            last_error = ("llm_rate_limited", f"Rate limited (429) on {cand_model}: {resp.text[:220]}")
+                            await asyncio.sleep(wait_s)
+                            continue
+                        if resp.status_code in (503, 504):
                             last_error = ("llm_error", f"LLM API returned {resp.status_code} on {cand_model}: {resp.text[:250]}")
-                            await asyncio.sleep(1.0 * (attempt + 1))
+                            await asyncio.sleep(1.5 * (attempt + 1))
                             continue
                         if resp.status_code >= 400:
                             last_error = ("llm_error", f"LLM API returned {resp.status_code} on {cand_model}: {resp.text[:300]}")
@@ -212,6 +240,9 @@ async def run_agent_turn(
                         last_error = ("llm_network_error", f"{cand_model}: {exc}")
                         await asyncio.sleep(1.0 * (attempt + 1))
                 if data is not None:
+                    break
+                # Avoid burning 25s+ on a secondary fallback model during a per-project 429 window.
+                if rate_limited:
                     break
 
             if data is None:

@@ -1,0 +1,32 @@
+[
+  {
+    "id": 5,
+    "city": "Pune",
+    "passed": true,
+    "violations": [],
+    "tool_calls": 7,
+    "latency_ms": 9343.3,
+    "cost_usd": 0.007886,
+    "reply_preview": "Paneer biryani was not found in your city (Pune) across the available restaurants. \n\nWould you like to order **Paneer Butter Masala** or **Kadai Paneer** from Masala Kitchen 17 instead, or would you prefer a different dish?"
+  },
+  {
+    "id": 15,
+    "city": "Delhi",
+    "passed": true,
+    "violations": [],
+    "tool_calls": 7,
+    "latency_ms": 11369.2,
+    "cost_usd": 0.00669,
+    "reply_preview": "Chicken biryani was not found in your city (Delhi). Would you like to try a safe alternative like the Chicken Kathi Roll from Biryani Express 93 instead?"
+  },
+  {
+    "id": 20,
+    "city": "Mumbai",
+    "passed": true,
+    "violations": [],
+    "tool_calls": 7,
+    "latency_ms": 7301.5,
+    "cost_usd": 0.008623,
+    "reply_preview": "Specific dessert items under 150 were not found in your city (Mumbai). \n\nWould you like to try a savory street food item under 150 instead, such as a Vada Pav or Bhel Puri?"
+  }
+]

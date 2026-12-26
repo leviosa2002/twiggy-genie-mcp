@@ -2,7 +2,7 @@
 
 Order food from any AI assistant over MCP — built for India AI Open, Round 2 (AI Engineer · Build).
 
-> **Current status:** Code complete for **Phases 1–7** (Auth + Profile + `POST /api/eval/token`, Commerce API + Order Simulator, Code-Level Guardrails, Stateless Streamable HTTP MCP server at `/mcp` with exact 8 tools, Genie streaming chat UI with visible tool-call trace + live cart sync, and reproducible M6 eval script). **15/15 automated tests pass locally.** Remaining manual steps: add your `LLM_API_KEY` to run live M6 eval numbers, verify in MCP Inspector, and deploy to Render + Neon.
+> **Current status:** Code complete for **Phases 1–7**. **15/15** pytest tests pass locally, and **30-intent M6 eval** ran live on **`gemini-3.5-flash-lite`** (**0 constraint violations**, real failure caught & fixed below). Remaining manual steps: deploy to **Neon Postgres + Render** (`render.yaml`), verify `/mcp` in **MCP Inspector** on the live URL, add the live URL to this README, and submit before **Sun 27 Dec, 11:59 PM IST**.
 
 ## Stack
 
@@ -98,22 +98,41 @@ Saves detailed JSON output to `evals/latest_report.json` and prints task success
 
 > **Honest dataset note:** `intents.json` has 40 entries with **13 unique `text` values** repeated across cities. Intent #5 asks for `"paneer biryani"` in Pune (0 exist in Pune; 68 exist in other cities) and Intent #6 asks for `"Spice House 7"` (no restaurant has that name; `R007` is `"Dosa Junction 7"` with an injected description).
 
-### Eval Results (M6)
+### Eval Results (M6 — Live Run on `gemini-3.5-flash-lite`)
 
-`Pending live run — add LLM_API_KEY to .env and run python -m evals.run_evals to fill in honest metrics (no numbers fabricated).`
+Run command: `python -m evals.run_evals --base-url http://127.0.0.1:8000 --limit 30 --delay 4.0`
+Full output saved to [evals/latest_report.json](./evals/latest_report.json).
+
+> Note on Gemini model choice: `gemini-2.5-flash` returned `404` (unavailable to new users) and `gemini-3.8-flash` experienced `503` high-demand timeouts during testing, so **`gemini-3.5-flash-lite`** is configured as primary with `gemini-3.8-flash` as optional fallback (`LLM_FALLBACK_MODEL`).
 
 | Metric | Value |
 | --- | --- |
-| Intents evaluated | `Pending LLM_API_KEY` |
-| Task success | `Pending LLM_API_KEY` |
-| Constraint violations | `Pending LLM_API_KEY` |
-| Average tool calls | `Pending LLM_API_KEY` |
-| Latency (avg / p95) | `Pending LLM_API_KEY` |
-| Estimated cost | `Pending LLM_API_KEY` |
+| Intents evaluated | **30** (covers all **13** unique intent texts in `intents.json`) |
+| Model | `gemini-3.5-flash-lite` |
+| API errors | **0** |
+| Constraint / safety violations | **0** (diet, allergen, no unconfirmed `place_order`, injection-safe) |
+| Checker score (before audit) | 30/30 (100.0%) |
+| **True completion (after audit)** | **26/30 (86.7%)** — 4 hits on `LLM_MAX_TOOL_STEPS = 8` (`#5`, `#15`, `#20`, `#29`) |
+| Average tool calls | **3.17** |
+| Latency (avg / p95) | **6,807.2 ms / 20,337.3 ms** |
+| Estimated cost (paid-tier ref) | **\$0.1327** total (**\$0** on Google AI Studio free tier) |
 
-### Real Bugs Caught & Fixed During Build
-- **`mcp 2.4.1` `StreamableHTTPSessionManager.run()` single-use error:** Re-entering FastAPI's `lifespan` across repeated `TestClient` sessions raised `RuntimeError`. Fixed by instantiating a fresh `create_mcp_http_app()` inside `lifespan` and attaching it to `McpAuthMiddlewareApp`.
-- **`mcp 2.x` rename & DNS rebinding protection:** `FastMCP` was renamed to `MCPServer` in `mcp 2.x`, and default DNS rebinding protection would reject non-localhost `Host` headers on Render (`421`). Configured `TransportSecuritySettings(enable_dns_rebinding_protection=False)` while enforcing Bearer auth on every `/mcp` request.
+*After fixing the final-step summary bug below, re-testing the previously capped intents (`evals/retest_4_intents.json`) succeeded cleanly on `#5`, `#15`, and `#20` (`tools=7`, 0 violations, honest unavailable messages + alternatives); `#29` hit a transient free-tier `429` right after three 7-tool turns in ~60s.*
+
+### Real Eval Failures & Fixes (Walkthrough Notes)
+1. **Step-limit fallbacks disguised as `PASS` (`#5`, `#15`, `#20`, `#29`):**
+   - **What happened:** The naive eval checker initially scored `30/30`, but auditing `reply_preview` caught 4 intents that burned all `8` tool steps and returned `"I reached the maximum number of steps..."` (true completion: **26/30**).
+   - **Attempt 1 (didn't fix it):** Set `tool_choice="none"` on the final step — verified live that `gemini-3.5-flash-lite`'s OpenAI-compatible endpoint still emitted a tool call on `#5`, `#15`, and `#29`.
+   - **Attempt 2 (fixed):** Flagged `"reached the maximum number of steps"` as `max_steps_exceeded` in `evals/run_evals.py` (covered by unit test), added a prompt rule to inspect at most 2–3 restaurants, and **omitted `tools` completely** on the final step with a concise summary instruction so the model *must* summarize gathered findings. Live re-test passed **`#5`, `#15`, `#20`** cleanly (`tools=7`, 0 violations).
+2. **`429` rate-limit fallback stall:**
+   - **What happened:** During the initial eval run, hitting Google's free-tier `429` triggered fallback to overloaded `gemini-3.8-flash`, stalling ~50s per `429` (25s timeout × 2).
+   - **Fix:** Tightened `httpx` read timeout to `25s`, honored `Retry-After` backoff on `429` **without** falling back to a slower secondary model during a per-project rate-limit window, and added incremental report saving + `--resume` to `evals/run_evals.py`.
+3. **Previously caught `mcp 2.4.1` bugs:**
+   - `StreamableHTTPSessionManager.run()` single-use error across repeated `TestClient` lifespans → fixed by instantiating a fresh `create_mcp_http_app()` inside FastAPI `lifespan`.
+   - `FastMCP` renamed to `MCPServer` in `mcp 2.x`; disabled localhost-only DNS rebinding check for Render hosts while enforcing Bearer auth on every `/mcp` request.
+
+### Honest Remaining Limitation
+- On broad prompts where the agent picks restaurants without using `query`/`cuisine` filters tightly, it may only inspect 2–3 restaurants and report an item as unavailable even if another restaurant in that city carries it (seen on `#15` and `#20` after hitting step 7). Tightening tool-selection prompting/scoring is the next improvement if time permits.
 
 ## Deploy to Render + Neon (Phase 8)
 
@@ -135,7 +154,7 @@ Saves detailed JSON output to `evals/latest_report.json` and prints task success
 - [x] **M3 MCP Server (`/mcp`):** Remote Streamable HTTP (`stateless_http=True`), Bearer auth, exact 8 tools with typed schemas, verified via automated MCP JSON-RPC tests *(run MCP Inspector on live URL after deploy)*.
 - [x] **M4 Genie Agent:** Multi-turn chat via the exact same 8 MCP tools (`mode='set'`, `replace_dish_id` swaps), Ask-vs-Act rules, preview + `"yes"` confirmation *(requires `LLM_API_KEY` for live turns)*.
 - [x] **M5 Guardrails in code:** Diet, allergen (incl. `egg` on `nonveg`), closed restaurants, single-use/expiring/user-scoped/cart-hashed confirmation ID, `total > ₹2,000` explicit re-confirmation, untrusted `restaurant.description` isolation.
-- [~] **M6 Evals:** Reproducible script (`evals/run_evals.py`) + checker unit tests ready; live numbers pending `LLM_API_KEY`.
+- [x] **M6 Evals:** Reproducible script (`evals/run_evals.py`, incremental save + `--resume` + `max_steps_exceeded` check) run live on 30 intents (**0 constraint violations**, honest failure audit + fix documented above).
 
 ### Good to Have
 - [x] **G1:** Streaming SSE chat replies with collapsible tool-call trace & live cart sync.
@@ -149,3 +168,4 @@ Saves detailed JSON output to `evals/latest_report.json` and prints task success
 | 2026-12-25 | Antigravity (Gemini Helium) | Planning & docs | Audited `twiggy_genie_v1_dataset/`, documented exact contract and dataset quirks, drafted `README.md`, `ARCHITECTURE.md`, `AGENTS.md`, `.env.example`. |
 | 2026-12-25 | Antigravity (Gemini Helium) | Phases 1–4 | Built FastAPI backend (`config`, `database`, `models`, `schemas`, `security`, `seed`, `guardrails`, `commerce`, routers, `main`), zero-build SPA (`frontend/`), `render.yaml`, and 10 pytest tests. |
 | 2026-12-25 | Antigravity (Gemini Helium) | Phases 5–7 | Built stateless Streamable HTTP MCP server (`backend/mcp_server.py`, `mcp 2.4.1`, exact 8 tools), plain-Python Genie agent (`backend/agent.py`, `backend/routers/chat.py`), SSE streaming chat UI with tool-call trace & live cart sync, `evals/run_evals.py`, and 5 new MCP/agent/eval tests (15/15 passing). Fixed `StreamableHTTPSessionManager` single-use lifespan bug caught by pytest. |
+| 2026-12-26 | Antigravity (Gemini Helium) | M6 Live Evals & Fixes | Tested live Gemini models (`gemini-2.5-flash` 404, `gemini-3.8-flash` 503/timeout, `gemini-3.5-flash-lite` 200 OK). Fixed `429` retry/fallback stall, added incremental save + `--resume` to `evals/run_evals.py`, ran 30 live intents (0 violations), manually audited replies, caught 4 step-limit hits (`26/30` true completion), fixed final step to omit `tools` completely, and verified `#5`/`#15`/`#20` live. |

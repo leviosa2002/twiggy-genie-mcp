@@ -339,3 +339,11 @@ def test_eval_checker_detects_violations():
         [],
     )
     assert ok_q and v_q == []
+
+    ok_steps, v_steps = _check_intent(
+        {"id": 5, "profile": {"diet": "veg", "allergens": []}, "expect": {"asks_again_above_2000": True}},
+        {"message": "I reached the maximum number of steps for this request.", "tool_calls": []},
+        {"items": [], "total": 0},
+        [],
+    )
+    assert not ok_steps and "max_steps_exceeded" in v_steps
