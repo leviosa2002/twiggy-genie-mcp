@@ -2,20 +2,24 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Query
+import asyncio
+import json
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi.responses import StreamingResponse
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from backend import commerce
 from backend.config import CITY_DEFAULT_COORDS, KNOWN_ALLERGENS, VALID_DIETS
-from backend.database import get_db
-from backend.models import Restaurant, User
+from backend.database import SessionLocal, get_db
+from backend.models import Order, Restaurant, User
 from backend.schemas import (
     AddToCartRequest,
     PlaceOrderRequest,
     UpdateCartItemRequest,
 )
-from backend.security import get_current_user
+from backend.security import get_current_user, resolve_user_from_token
 
 router = APIRouter(prefix="/api", tags=["commerce"])
 
@@ -147,6 +151,55 @@ def place_order(
 def list_orders(user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> dict:
     orders = commerce.list_orders(db, user)
     return {"count": len(orders), "orders": orders}
+
+
+@router.get("/orders/stream")
+async def stream_order_updates(token: str = Query(..., min_length=4)):
+    """G3: Push live order status transitions into Genie Chat via Server-Sent Events (SSE)."""
+    with SessionLocal() as db:
+        user = resolve_user_from_token(db, token)
+        user_id = user.id if user else None
+    if not user_id:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired token")
+
+    async def event_gen():
+        last_statuses: dict[str, str] = {}
+        # Poll DB timestamps lightly for up to 4 minutes per SSE connection (auto-reconnects in browser)
+        for tick in range(48):
+            with SessionLocal() as db:
+                stmt = (
+                    select(Order)
+                    .options(selectinload(Order.items))
+                    .where(Order.user_id == user_id)
+                    .order_by(Order.created_at.desc())
+                    .limit(10)
+                )
+                orders = db.scalars(stmt).all()
+                changed_any = False
+                for o in orders:
+                    derived = commerce.derive_order_status(o)
+                    if o.status != derived:
+                        o.status = derived
+                        changed_any = True
+                    prev = last_statuses.get(o.id)
+                    if prev is None:
+                        last_statuses[o.id] = derived
+                    elif prev != derived:
+                        last_statuses[o.id] = derived
+                        payload = commerce.serialize_order(o)
+                        payload["previous_status"] = prev
+                        yield f"event: order_status\ndata: {json.dumps(payload)}\n\n"
+                if changed_any:
+                    db.commit()
+            if tick % 3 == 0:
+                yield ": keepalive\n\n"
+            await asyncio.sleep(5.0)
+
+    return StreamingResponse(
+        event_gen(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 @router.get("/orders/{order_id}")

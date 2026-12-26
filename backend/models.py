@@ -192,3 +192,36 @@ class ChatMessage(Base):
     tool_calls: Mapped[list[dict]] = mapped_column(JSON, nullable=False, default=list)
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
 
+
+class GroupOrder(Base):
+    """Bonus: Shareable group order where friends add items via a shared link."""
+
+    __tablename__ = "group_orders"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)  # e.g. grp_...
+    host_user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
+    title: Mapped[str] = mapped_column(String(120), nullable=False, default="Group Order")
+    restaurant_id: Mapped[str] = mapped_column(ForeignKey("restaurants.id"), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="OPEN")  # OPEN | CLOSED
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
+
+    restaurant: Mapped[Restaurant] = relationship()
+    items: Mapped[list[GroupOrderItem]] = relationship(back_populates="group", cascade="all, delete-orphan")
+
+
+class GroupOrderItem(Base):
+    __tablename__ = "group_order_items"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    group_id: Mapped[str] = mapped_column(ForeignKey("group_orders.id", ondelete="CASCADE"), index=True, nullable=False)
+    member_name: Mapped[str] = mapped_column(String(80), nullable=False)
+    member_diet: Mapped[str] = mapped_column(String(20), nullable=False, default="nonveg")
+    member_allergens: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    dish_id: Mapped[str] = mapped_column(ForeignKey("dishes.id"), nullable=False)
+    quantity: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    unit_price: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utcnow)
+
+    group: Mapped[GroupOrder] = relationship(back_populates="items")
+    dish: Mapped[Dish] = relationship()
+

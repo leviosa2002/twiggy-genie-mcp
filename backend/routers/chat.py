@@ -12,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from backend.agent import resolve_llm_config, run_agent_turn
+from backend.context import build_smart_suggestions
 from backend.database import get_db
 from backend.models import ChatMessage, User
 from backend.security import get_current_user
@@ -32,6 +33,12 @@ def _format_sse(event: str, payload: dict) -> str:
 def chat_status() -> dict:
     _url, model, api_key = resolve_llm_config()
     return {"configured": bool(api_key), "model": model}
+
+
+@router.get("/suggestions")
+def smart_suggestions(user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> dict:
+    """G2 + Bonus: personalized suggestions from order history, IST time-of-day, and live weather."""
+    return build_smart_suggestions(db, user)
 
 
 @router.get("/history")

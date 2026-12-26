@@ -13,7 +13,7 @@ from backend.config import AUTO_SEED, FRONTEND_DIR
 from backend.database import DB_TARGET_LABEL, SessionLocal
 from backend.guardrails import GuardrailError
 from backend.mcp_server import McpAuthMiddlewareApp, create_mcp_http_app
-from backend.routers import auth, chat, commerce
+from backend.routers import auth, chat, commerce, groups
 from backend.seed import init_and_seed
 
 app: McpAuthMiddlewareApp
@@ -64,6 +64,7 @@ def health() -> dict:
 api_app.include_router(auth.router)
 api_app.include_router(commerce.router)
 api_app.include_router(chat.router)
+api_app.include_router(groups.router)
 
 if FRONTEND_DIR.exists():
     api_app.mount("/static", StaticFiles(directory=str(FRONTEND_DIR)), name="static")

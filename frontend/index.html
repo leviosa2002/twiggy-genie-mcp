@@ -13,6 +13,14 @@
     <link rel="stylesheet" href="/static/styles.css" />
   </head>
   <body>
+    <!-- Full-screen T Splash Intro (plays briefly before Login) -->
+    <div id="splash-screen" class="splash-screen" aria-hidden="true">
+      <div class="splash-logo">
+        <span class="splash-dot">T</span>
+        <span class="splash-word">Twiggy <strong>Genie</strong></span>
+      </div>
+    </div>
+
     <!-- Toast Stack -->
     <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
@@ -24,9 +32,9 @@
           <span>Twiggy <strong>Genie</strong></span>
         </div>
         <h1>Good food,<br />safe by default.</h1>
-        <p class="auth-lead">
-          120 restaurants, 3,000 dishes across 6 Indian cities. Diet and allergen guardrails are
-          enforced in code on every single order.
+          <p class="auth-lead">
+          120 restaurants and 3,000 dishes across 6 Indian cities — with diet, allergen, and
+          order confirmation checks built right in.
         </p>
         <div class="hero-pills">
           <span class="pill">Veg · Jain · Egg · Non-veg</span>
@@ -48,7 +56,10 @@
           </label>
           <label class="field">
             <span>Password</span>
-            <input id="login-password" type="password" required placeholder="••••••••" autocomplete="current-password" />
+            <div class="pwd-wrap">
+              <input id="login-password" type="password" required placeholder="••••••••" autocomplete="current-password" />
+              <button class="pwd-toggle" type="button" data-target="login-password" aria-label="Show password">Show</button>
+            </div>
           </label>
           <button class="btn btn--primary btn--full" type="submit">Log in</button>
           <button id="demo-fill-btn" class="btn btn--soft btn--full" type="button">
@@ -73,7 +84,10 @@
           </label>
           <label class="field">
             <span>Password</span>
-            <input id="signup-password" type="password" required minlength="6" placeholder="Min 6 characters" autocomplete="new-password" />
+            <div class="pwd-wrap">
+              <input id="signup-password" type="password" required minlength="6" placeholder="Min 6 characters" autocomplete="new-password" />
+              <button class="pwd-toggle" type="button" data-target="signup-password" aria-label="Show password">Show</button>
+            </div>
           </label>
           <label class="field">
             <span>Delivery address</span>
@@ -116,6 +130,7 @@
             <button class="nav-btn is-active" data-nav="chat" type="button">Genie Chat</button>
             <button class="nav-btn" data-nav="explore" type="button">Explore</button>
             <button class="nav-btn" data-nav="orders" type="button">Orders</button>
+            <button class="nav-btn" data-nav="groups" type="button">Groups</button>
             <button class="nav-btn" data-nav="profile" type="button">Profile</button>
           </nav>
 
@@ -137,36 +152,45 @@
               <div class="chat-head">
                 <div>
                   <h2>Ask Genie</h2>
-                  <p class="muted" id="chat-subtitle">Powered by the exact same 8 MCP tools at <code>/mcp</code>.</p>
+                  <p class="muted" id="chat-subtitle">Your smart food assistant — always checks your diet &amp; allergens.</p>
                 </div>
-                <button id="new-chat-btn" class="btn btn--soft btn--sm" type="button">New chat</button>
+                <div style="display:flex;align-items:center;gap:0.45rem;flex-wrap:wrap;">
+                  <button id="voice-out-btn" class="btn btn--soft btn--sm" type="button" title="Toggle spoken replies">Voice Off</button>
+                  <button id="new-chat-btn" class="btn btn--soft btn--sm" type="button">New chat</button>
+                </div>
               </div>
 
+              <div id="chat-context-bar" class="chat-context-bar is-hidden"></div>
               <div id="chat-llm-banner" class="warn-banner is-hidden" style="margin: 0.75rem 1.2rem 0;"></div>
 
               <div id="chat-messages" class="chat-messages"></div>
 
               <div class="chat-suggestions" id="chat-suggestions">
                 <button class="pill pill--btn" type="button" data-prompt="order something spicy under 300 that arrives in 30 minutes">Spicy under ₹300 in 30 min</button>
-                <button class="pill pill--btn" type="button" data-prompt="something nice">Something nice (test clarifying Q)</button>
-                <button class="pill pill--btn" type="button" data-prompt="show my cart">Show my cart</button>
+                <button class="pill pill--btn" type="button" data-prompt="bhai 300 ke andar spicy veg la do">Try in Hinglish</button>
+                <button class="pill pill--btn" type="button" data-prompt="something nice">Surprise me</button>
               </div>
 
               <form id="chat-form" class="chat-composer">
-                <input id="chat-input" type="text" placeholder="Ask Genie to find, swap, preview, or order food…" autocomplete="off" />
+                <button id="voice-in-btn" class="btn btn--soft btn--icon-round" type="button" title="Speak your order (free browser voice)">Mic</button>
+                <input id="chat-input" type="text" placeholder="Ask in English or Hinglish — or tap Mic to speak…" autocomplete="off" />
                 <button id="chat-send-btn" class="btn btn--primary" type="submit">Send</button>
               </form>
             </div>
 
-            <aside class="chat-cart-card">
+            <aside class="chat-activity-card" aria-label="Live agent activity">
               <div class="chat-head">
                 <div>
-                  <h3>Live Cart</h3>
-                  <p id="mini-cart-sub" class="muted">Updates live as Genie calls tools.</p>
+                  <div class="activity-title-row">
+                    <span id="activity-dot" class="status-dot"></span>
+                    <h3>Live Activity</h3>
+                  </div>
+                  <p id="activity-sub" class="muted">Ready to watch Genie work.</p>
                 </div>
-                <button id="mini-cart-open-btn" class="link-btn" type="button">Manage</button>
+                <button id="activity-clear-btn" class="link-btn" type="button">Clear</button>
               </div>
-              <div id="mini-cart-body" class="mini-cart-body"></div>
+              <div id="activity-feed" class="activity-feed"></div>
+              <div id="activity-footer" class="activity-footer is-hidden"></div>
             </aside>
           </div>
         </section>
@@ -225,6 +249,7 @@
           </div>
 
           <div id="restaurants-grid" class="cards-grid"></div>
+          <div id="explore-cart-bar" class="floating-cart-bar is-hidden"></div>
         </section>
 
         <!-- Orders View -->
@@ -237,6 +262,26 @@
             <button id="refresh-orders-btn" class="btn btn--soft btn--sm" type="button">Refresh</button>
           </div>
           <div id="orders-list" class="orders-stack"></div>
+        </section>
+
+        <!-- Groups View (Bonus: Shared Group Orders) -->
+        <section id="view-groups" class="view-section is-hidden">
+          <div class="section-head">
+            <div>
+              <h2>Group orders</h2>
+              <p class="muted">Share one link so friends can add their own dishes (with their own diet &amp; allergen checks).</p>
+            </div>
+          </div>
+
+          <form id="create-group-form" class="filters-card">
+            <div class="filters-row">
+              <input id="group-title-input" type="text" placeholder="Title (e.g. Friday Office Lunch)" required />
+              <select id="group-restaurant-select" aria-label="Restaurant" required></select>
+              <button class="btn btn--primary" type="submit">Create Group Order</button>
+            </div>
+          </form>
+
+          <div id="groups-list" class="orders-stack"></div>
         </section>
 
         <!-- Profile View -->
@@ -293,6 +338,9 @@
       </main>
     </div>
 
+    <!-- Public Shared Group Order View (opened via /?group=grp_...) -->
+    <main id="shared-group-view" class="page-container is-hidden"></main>
+
     <!-- Menu Modal -->
     <div id="menu-modal" class="modal-backdrop is-hidden" role="dialog" aria-modal="true">
       <div class="modal-panel">
@@ -312,6 +360,7 @@
           </label>
         </div>
         <div id="menu-list" class="menu-list"></div>
+        <div id="menu-cart-bar" class="menu-cart-bar is-hidden"></div>
       </div>
     </div>
 

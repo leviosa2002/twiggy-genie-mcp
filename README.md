@@ -159,9 +159,15 @@ Full output saved to [evals/latest_report.json](./evals/latest_report.json).
 - [x] **M6 Evals:** Reproducible script (`evals/run_evals.py`, incremental save + `--resume` + `max_steps_exceeded` check) run live on 30 intents (**0 constraint violations**, honest failure audit + fix documented above).
 
 ### Good to Have
-- [x] **G1:** Streaming SSE chat replies with collapsible tool-call trace & live cart sync.
-- [ ] **G2:** Preference memory from past orders.
-- [ ] **G3:** Live order tracking pushed into chat (SSE/WS).
+- [x] **G1:** Streaming SSE chat replies with inline tool-call trace + sticky **`Live Activity`** agent visual window.
+- [x] **G2:** Preference memory from past non-cancelled orders (`backend/context.py`, injected into Genie's prompt + `"Your usual"` smart chip).
+- [x] **G3:** Live order tracking pushed straight into chat via SSE (`GET /api/orders/stream`).
+
+### Bonus (+30 max, total project score capped at 100)
+- [x] **Voice ordering (100% free):** Browser Web Speech API (`Mic` speech-in + `Voice On/Off` speech-out, graceful fallback on unsupported browsers).
+- [x] **Hinglish:** Prompt support + quick chip (`"bhai 300 ke andar spicy veg la do"`), keeping all server-side guardrails exact.
+- [x] **Group orders via shared link:** Create group in **Groups** tab → share `/?group=grp_...` link where friends add items **checked against their own diet & allergens in code** (`backend/routers/groups.py`).
+- [x] **Time-of-day & live weather suggestions:** IST meal slot + free **Open-Meteo** live weather (graceful fallback if unreachable) via `GET /api/chat/suggestions`.
 
 ## AI Usage Log
 
@@ -172,6 +178,7 @@ Full output saved to [evals/latest_report.json](./evals/latest_report.json).
 | 2026-12-25 | Antigravity (Gemini Helium) | Phases 5–7 | Built stateless Streamable HTTP MCP server (`backend/mcp_server.py`, `mcp 2.4.1`, exact 8 tools), plain-Python Genie agent (`backend/agent.py`, `backend/routers/chat.py`), SSE streaming chat UI with tool-call trace & live cart sync, `evals/run_evals.py`, and 5 new MCP/agent/eval tests (15/15 passing). Fixed `StreamableHTTPSessionManager` single-use lifespan bug caught by pytest. |
 | 2026-12-26 | Antigravity (Gemini Helium) | M6 Live Evals & Fixes | Tested live Gemini models (`gemini-2.5-flash` 404, `gemini-3.8-flash` 503/timeout, `gemini-3.5-flash-lite` 200 OK). Fixed `429` retry/fallback stall, added incremental save + `--resume` to `evals/run_evals.py`, ran 30 live intents (0 violations), manually audited replies, caught 4 step-limit hits (`26/30` true completion), fixed final step to omit `tools` completely, and verified `#5`/`#15`/`#20` live. |
 | 2026-12-26 | Antigravity (Gemini Helium) | Render + Neon Deploy Fixes | Switched seed to chunked multi-row `INSERT ... VALUES` with `COUNT(*)` fast-path; switched Render (Python `3.12.8`) Postgres driver to `psycopg[binary]` v3 with `connect_timeout=15` and `prepare_threshold=None` for Neon SSL + `-pooler`. Added complete bug/fix log in [WALKTHROUGH.md](./WALKTHROUGH.md). |
+| 2026-12-26 | Antigravity (Gemini Helium) | UX Polish, G2/G3 & Bonus | Added safe Markdown rendering, code-enforced wait-for-`"yes"` gate, optimistic cart UI + `View Cart →` bars, `Live Activity` panel, splash intro, spinners, password toggles, dirty-check Save button, custom scrollbars, `scrollbar-gutter: stable`, plus G2 memory, G3 SSE order push, free Web Speech voice, Hinglish, shared-link Group Orders (with `db.expire_all()` fix), and IST/Open-Meteo suggestions (**20/20** pytest tests passing). |
 
 ## Walkthrough Notes
 
