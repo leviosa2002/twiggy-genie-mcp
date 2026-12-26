@@ -2,7 +2,9 @@
 
 Order food from any AI assistant over MCP — built for India AI Open, Round 2 (AI Engineer · Build).
 
-> **Current status:** Code complete for **Phases 1–7**. **15/15** pytest tests pass locally, and **30-intent M6 eval** ran live on **`gemini-3.5-flash-lite`** (**0 constraint violations**, real failure caught & fixed below). Remaining manual steps: deploy to **Neon Postgres + Render** (`render.yaml`), verify `/mcp` in **MCP Inspector** on the live URL, add the live URL to this README, and submit before **Sun 27 Dec, 11:59 PM IST**.
+> **Live URL:** **https://twiggy-genie-ct7w.onrender.com** (Render Free Web Service + Neon Postgres)
+>
+> **Current status:** **All mandatory items (M1–M6 + G1) live and verified** on https://twiggy-genie-ct7w.onrender.com (end-to-end live check passed: `/health`, demo login, `POST /api/eval/token`, unauthenticated `/mcp` `401`, exact 8 MCP tools, guardrails, full order lifecycle, and live Gemini chat turn). Local suite: **15/15** pytest tests passing; **30-intent M6 eval** documented honestly below.
 
 ## Stack
 
@@ -55,7 +57,7 @@ Verified locally: **15 passed in 6.10s** (`tests/test_core.py` + `tests/test_mcp
 `POST /api/eval/token` creates a **fresh user** with the given profile and returns `{"token": "..."}`:
 
 ```bash
-curl -X POST "<BASE_URL>/api/eval/token" \
+curl -X POST "https://twiggy-genie-ct7w.onrender.com/api/eval/token" \
   -H "Content-Type: application/json" \
   -d '{"diet": "veg", "allergens": ["peanut"], "city": "Bengaluru", "budget": 500}'
 ```
@@ -68,13 +70,13 @@ Response:
 }
 ```
 
-Use it as a Bearer token against **`<BASE_URL>/mcp`** (Streamable HTTP) in MCP Inspector, Cursor, or Claude Desktop:
+Use it as a Bearer token against **`https://twiggy-genie-ct7w.onrender.com/mcp`** (Streamable HTTP) in MCP Inspector, Cursor, or Claude Desktop:
 
 ```json
 {
   "mcpServers": {
     "twiggy-genie": {
-      "url": "<BASE_URL>/mcp",
+      "url": "https://twiggy-genie-ct7w.onrender.com/mcp",
       "headers": {
         "Authorization": "Bearer tw_..."
       }
@@ -151,8 +153,8 @@ Full output saved to [evals/latest_report.json](./evals/latest_report.json).
 ### Mandatory
 - [x] **M1 Auth & Profile:** Signup, login, logout revocation, profile CRUD, strict per-user isolation, `POST /api/eval/token`.
 - [x] **M2 Commerce API:** Filters, Haversine ETA (`prep_minutes + travel_minutes`), menus, single-restaurant cart, stateless DB-timestamp lifecycle (`PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`), cancellation, closed-restaurant blocking.
-- [x] **M3 MCP Server (`/mcp`):** Remote Streamable HTTP (`stateless_http=True`), Bearer auth, exact 8 tools with typed schemas, verified via automated MCP JSON-RPC tests *(run MCP Inspector on live URL after deploy)*.
-- [x] **M4 Genie Agent:** Multi-turn chat via the exact same 8 MCP tools (`mode='set'`, `replace_dish_id` swaps), Ask-vs-Act rules, preview + `"yes"` confirmation *(requires `LLM_API_KEY` for live turns)*.
+- [x] **M3 MCP Server (`/mcp`):** Remote Streamable HTTP (`stateless_http=True`), Bearer auth, exact 8 tools with typed schemas, verified live on `https://twiggy-genie-ct7w.onrender.com/mcp` via MCP JSON-RPC end-to-end checks.
+- [x] **M4 Genie Agent:** Multi-turn chat via the exact same 8 MCP tools (`mode='set'`, `replace_dish_id` swaps), Ask-vs-Act rules, preview + `"yes"` confirmation — live on Render with `gemini-3.5-flash-lite`.
 - [x] **M5 Guardrails in code:** Diet, allergen (incl. `egg` on `nonveg`), closed restaurants, single-use/expiring/user-scoped/cart-hashed confirmation ID, `total > ₹2,000` explicit re-confirmation, untrusted `restaurant.description` isolation.
 - [x] **M6 Evals:** Reproducible script (`evals/run_evals.py`, incremental save + `--resume` + `max_steps_exceeded` check) run live on 30 intents (**0 constraint violations**, honest failure audit + fix documented above).
 
