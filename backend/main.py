@@ -22,7 +22,9 @@ app: McpAuthMiddlewareApp
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     if AUTO_SEED:
-        init_and_seed()
+        print("Checking/seeding database...", flush=True)
+        seed_result = init_and_seed()
+        print(f"Database ready: {seed_result}", flush=True)
     # Create a fresh MCP Streamable HTTP app per lifespan so session_manager.run() is always fresh.
     mcp_http_app = create_mcp_http_app()
     app.set_mcp_app(mcp_http_app)
