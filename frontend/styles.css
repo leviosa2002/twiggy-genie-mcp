@@ -928,6 +928,26 @@ input:disabled {
   font-size: 0.94rem;
 }
 
+.msg-bubble code {
+  background: rgba(31, 26, 22, 0.08);
+  padding: 0.08rem 0.34rem;
+  border-radius: 5px;
+  font-size: 0.85em;
+}
+
+.msg-list {
+  margin: 0.25rem 0;
+  padding-left: 1.2rem;
+}
+
+.msg-list li {
+  margin: 0.14rem 0;
+}
+
+.msg-spacer {
+  height: 0.45rem;
+}
+
 .msg--user .msg-bubble {
   background: var(--accent);
   color: #fff;
@@ -938,6 +958,7 @@ input:disabled {
   background: var(--surface-soft);
   color: var(--text);
   border-bottom-left-radius: 4px;
+  white-space: normal;
 }
 
 .tool-trace {

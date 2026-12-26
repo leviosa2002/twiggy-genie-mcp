@@ -671,9 +671,61 @@ async function refreshChatStatus() {
   }
 }
 
+function appendInlineFormatted(parent, line) {
+  // Safe inline parser using DOM nodes ONLY (never innerHTML) so prompt injections cannot execute HTML/JS.
+  const pattern = /(\*\*([^*]+)\*\*|`([^`]+)`)/g;
+  let lastIndex = 0;
+  let match;
+  while ((match = pattern.exec(line)) !== null) {
+    if (match.index > lastIndex) {
+      parent.appendChild(document.createTextNode(line.slice(lastIndex, match.index)));
+    }
+    if (match[2] !== undefined) {
+      parent.appendChild(el("strong", { text: match[2] }));
+    } else if (match[3] !== undefined) {
+      parent.appendChild(el("code", { text: match[3] }));
+    }
+    lastIndex = pattern.lastIndex;
+  }
+  if (lastIndex < line.length) {
+    parent.appendChild(document.createTextNode(line.slice(lastIndex)));
+  }
+}
+
+function renderFormattedText(container, text) {
+  container.replaceChildren();
+  const lines = String(text || "").split("\n");
+  let activeList = null;
+
+  for (const rawLine of lines) {
+    const bullet = rawLine.match(/^\s*[-*]\s+(.*)$/);
+    if (bullet) {
+      if (!activeList) {
+        activeList = el("ul", { class: "msg-list" });
+        container.appendChild(activeList);
+      }
+      const li = el("li");
+      appendInlineFormatted(li, bullet[1]);
+      activeList.appendChild(li);
+      continue;
+    }
+
+    activeList = null;
+    if (!rawLine.trim()) {
+      container.appendChild(el("div", { class: "msg-spacer" }));
+      continue;
+    }
+    const lineDiv = el("div");
+    appendInlineFormatted(lineDiv, rawLine);
+    container.appendChild(lineDiv);
+  }
+}
+
 function appendChatMessage(role, text, toolCalls = [], metaText = "") {
   const container = $("chat-messages");
-  const bubble = el("div", { class: "msg-bubble", text });
+  const bubble = el("div", { class: "msg-bubble" });
+  if (role === "assistant") renderFormattedText(bubble, text);
+  else bubble.textContent = text;
   const trace = el("div", { class: "tool-trace" });
   const meta = metaText ? el("div", { class: "msg-meta", text: metaText }) : null;
   const wrap = el("div", { class: `msg msg--${role}` }, trace, bubble, meta);
@@ -801,14 +853,14 @@ async function sendChatMessage(messageText) {
           renderCart();
         } else if (eventName === "token") {
           streamed += payload.delta || "";
-          assistant.bubble.textContent = streamed;
+          renderFormattedText(assistant.bubble, streamed);
           $("chat-messages").scrollTop = $("chat-messages").scrollHeight;
         } else if (eventName === "done") {
           if (payload.conversation_id) {
             state.conversationId = payload.conversation_id;
             localStorage.setItem("twiggy_conv_id", state.conversationId);
           }
-          if (!streamed && payload.message) assistant.bubble.textContent = payload.message;
+          if (!streamed && payload.message) renderFormattedText(assistant.bubble, payload.message);
           assistant.wrap.appendChild(
             el("div", {
               class: "msg-meta",
