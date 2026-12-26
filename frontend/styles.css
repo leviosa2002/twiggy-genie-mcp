@@ -62,6 +62,25 @@ h3 {
   letter-spacing: -0.02em;
 }
 
+.brand-btn {
+  background: transparent;
+  border: 0;
+  padding: 0.2rem 0.35rem;
+  border-radius: 12px;
+  cursor: pointer;
+  color: var(--text);
+  font-family: inherit;
+  transition: opacity 0.14s ease, transform 0.14s ease;
+}
+
+.brand-btn:hover {
+  opacity: 0.85;
+}
+
+.brand-btn:active {
+  transform: scale(0.98);
+}
+
 .brand-mark--lg {
   font-size: 1.35rem;
 }

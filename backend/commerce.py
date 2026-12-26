@@ -410,8 +410,8 @@ def add_to_cart(
         if not replace_cart:
             raise GuardrailError(
                 "different_restaurant",
-                f"Your cart already has items from {cart.restaurant.name} ({cart.restaurant_id}). "
-                "Clear your cart or pass replace_cart=true to switch restaurants.",
+                f"Your cart has items from {cart.restaurant.name} ({cart.restaurant_id}). "
+                f"Switch to {rest.name} ({rest.id}) to start a new cart?",
                 status_code=409,
                 details={"current_restaurant_id": cart.restaurant_id, "new_restaurant_id": rest.id},
             )

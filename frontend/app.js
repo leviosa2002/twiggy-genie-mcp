@@ -289,6 +289,7 @@ function renderMenuModal() {
   });
 
   const list = $("menu-list");
+  const prevScroll = list.scrollTop;
   list.replaceChildren();
   if (!filtered.length) {
     list.appendChild(el("div", { class: "empty-state", text: "No dishes match this filter." }));
@@ -318,6 +319,25 @@ function renderMenuModal() {
       ? el("div", { class: "badge badge--nonveg", text: `Blocked: ${blockText}` })
       : null;
 
+    const cartItem = (state.cart?.items || []).find((it) => it.dish_id === d.id);
+    const qtyInCart = cartItem ? cartItem.quantity : 0;
+    const actionControl = blocked
+      ? el("button", { type: "button", class: "btn btn--sm btn--soft", text: "Blocked", disabled: true })
+      : qtyInCart > 0
+        ? el(
+            "div",
+            { class: "qty-stepper" },
+            el("button", { class: "qty-btn", type: "button", text: "−", onclick: () => changeQty(d.id, qtyInCart - 1) }),
+            el("span", { text: String(qtyInCart), style: "min-width:18px;text-align:center;font-weight:700;font-size:0.88rem;" }),
+            el("button", { class: "qty-btn", type: "button", text: "+", onclick: () => changeQty(d.id, qtyInCart + 1) })
+          )
+        : el("button", {
+            type: "button",
+            class: "btn btn--sm btn--primary",
+            text: "+ Add",
+            onclick: () => addDishToCart(d.id, d.name),
+          });
+
     const row = el(
       "div",
       { class: `dish-row${blocked ? " is-blocked" : ""}` },
@@ -333,17 +353,12 @@ function renderMenuModal() {
         "div",
         { class: "dish-right" },
         el("span", { class: "price-tag", text: `₹${d.price}` }),
-        el("button", {
-          type: "button",
-          class: `btn btn--sm ${blocked ? "btn--soft" : "btn--primary"}`,
-          text: blocked ? "Blocked" : "+ Add",
-          disabled: blocked,
-          onclick: () => addDishToCart(d.id, d.name),
-        })
+        actionControl
       )
     );
     list.appendChild(row);
   }
+  list.scrollTop = prevScroll;
 }
 
 // ---------- Cart & Checkout ----------
@@ -366,10 +381,11 @@ async function addDishToCart(dishId, dishName, replaceCart = false) {
     });
     state.activePreview = null;
     renderCart();
+    if (state.activeMenu) renderMenuModal();
     toast(`Added ${dishName} to cart`, "ok");
   } catch (err) {
     if (err.code === "different_restaurant") {
-      if (confirm(`${err.message}\n\nReplace your current cart with this restaurant?`)) {
+      if (confirm(err.message)) {
         return addDishToCart(dishId, dishName, true);
       }
       return;
@@ -386,6 +402,7 @@ async function changeQty(dishId, newQty) {
     });
     state.activePreview = null;
     renderCart();
+    if (state.activeMenu) renderMenuModal();
   } catch (err) {
     toast(err.message, "error");
   }
@@ -396,6 +413,7 @@ async function clearCart() {
     state.cart = await api("/api/cart", { method: "DELETE" });
     state.activePreview = null;
     renderCart();
+    if (state.activeMenu) renderMenuModal();
     toast("Cart cleared");
   } catch (err) {
     toast(err.message, "error");
@@ -886,6 +904,11 @@ async function sendChatMessage(messageText) {
 // ---------- Event Wiring ----------
 
 function wireEvents() {
+  $("brand-home-btn").addEventListener("click", () => {
+    showView("chat");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  });
+
   $("chat-form").addEventListener("submit", (e) => {
     e.preventDefault();
     sendChatMessage($("chat-input").value);
