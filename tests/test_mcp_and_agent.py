@@ -347,3 +347,75 @@ def test_eval_checker_detects_violations():
         [],
     )
     assert not ok_steps and "max_steps_exceeded" in v_steps
+
+
+def test_agent_blocks_same_turn_place_order_in_code(client: TestClient):
+    """Regression test: saying 'order it now' must NEVER place an order without a separate 'yes' turn."""
+    token = _eval_token(client, diet="veg", allergens=[], city="Bengaluru")
+    dish = _find_dish(is_open=True, veg_type="veg", no_allergens=True)
+    client.post("/api/cart/items", headers={"Authorization": f"Bearer {token}"}, json={"dish_id": dish.id, "quantity": 1})
+
+    step = {"n": 0}
+
+    class FakeResp:
+        def __init__(self, data):
+            self.status_code = 200
+            self._data = data
+            self.text = json.dumps(data)
+
+        def json(self):
+            return self._data
+
+    async def fake_post(self, url, headers=None, json=None):
+        step["n"] += 1
+        if step["n"] == 1:
+            # LLM tries preview_order AND place_order in the same turn!
+            return FakeResp(
+                {
+                    "choices": [
+                        {
+                            "message": {
+                                "role": "assistant",
+                                "content": "",
+                                "tool_calls": [
+                                    {"id": "c1", "type": "function", "function": {"name": "preview_order", "arguments": "{}"}},
+                                    {
+                                        "id": "c2",
+                                        "type": "function",
+                                        "function": {"name": "place_order", "arguments": '{"confirmation_id":"cnf_any"}'},
+                                    },
+                                ],
+                            }
+                        }
+                    ],
+                    "usage": {"prompt_tokens": 50, "completion_tokens": 20},
+                }
+            )
+        return FakeResp(
+            {
+                "choices": [
+                    {
+                        "message": {
+                            "role": "assistant",
+                            "content": "Here is your order preview! Reply 'yes' to confirm.",
+                        }
+                    }
+                ],
+                "usage": {"prompt_tokens": 80, "completion_tokens": 15},
+            }
+        )
+
+    with patch("backend.agent.LLM_API_KEY", "fake-key"), patch.object(httpx.AsyncClient, "post", fake_post):
+        res = client.post(
+            "/api/chat",
+            headers={"Authorization": f"Bearer {token}"},
+            json={"message": "order it now"},
+        )
+    assert res.status_code == 200
+    tcs = res.json()["tool_calls"]
+    assert tcs[0]["name"] == "preview_order" and tcs[0]["ok"] is True
+    assert tcs[1]["name"] == "place_order" and tcs[1]["ok"] is False
+    assert tcs[1]["result"]["error"] == "awaiting_user_confirmation"
+    # Verify zero orders were actually created
+    orders = client.get("/api/orders", headers={"Authorization": f"Bearer {token}"}).json()["orders"]
+    assert orders == []

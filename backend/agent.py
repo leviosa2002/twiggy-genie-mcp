@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import time
 import uuid
 from collections.abc import AsyncGenerator
@@ -122,6 +123,35 @@ def _chunk_text(text: str, chunk_size: int = 24) -> list[str]:
     return [text[i : i + chunk_size] for i in range(0, len(text), chunk_size)]
 
 
+_CONFIRM_PATTERNS = re.compile(
+    r"\b(yes|yeah|yep|yup|sure|confirm|confirmed|go ahead|proceed|ok|okay|do it|place it|place the order|place order|haan|ha)\b",
+    re.IGNORECASE,
+)
+
+
+def _is_explicit_confirmation(message: str) -> bool:
+    """Return True only when the user explicitly confirms in a follow-up message."""
+    return bool(_CONFIRM_PATTERNS.search(message or ""))
+
+
+def _assistant_already_showed_preview(history: list[dict[str, str]]) -> bool:
+    """Check whether the immediately preceding assistant turn showed an order preview."""
+    for msg in reversed(history):
+        if msg.get("role") == "assistant":
+            content = (msg.get("content") or "").lower()
+            return "cnf_" in content or "order preview" in content or "confirmation id" in content
+    return False
+
+
+def _assistant_already_warned_high_value(history: list[dict[str, str]]) -> bool:
+    """Check whether the immediately preceding assistant turn already warned about > INR 2,000."""
+    for msg in reversed(history):
+        if msg.get("role") == "assistant":
+            content = (msg.get("content") or "").lower()
+            return ("2,000" in content or "2000" in content) and ("confirm" in content or "exceed" in content or "above" in content)
+    return False
+
+
 async def run_agent_turn(
     db: Session,
     user: User,
@@ -176,6 +206,10 @@ async def run_agent_turn(
     completion_tokens = 0
     recorded_tools: list[dict[str, Any]] = []
     final_text = ""
+    previewed_this_turn = False
+    user_confirmed = _is_explicit_confirmation(user_message)
+    preview_shown_prev_turn = _assistant_already_showed_preview(history)
+    high_value_warned_prev_turn = _assistant_already_warned_high_value(history)
     active_model = model
     candidate_models = [model]
     if LLM_FALLBACK_MODEL and LLM_FALLBACK_MODEL != model:
@@ -284,7 +318,36 @@ async def run_agent_turn(
                 tc_id = tc.get("id") or f"call_{uuid.uuid4().hex[:8]}"
                 yield ("tool_call", {"id": tc_id, "name": name, "args": parsed_args})
 
-                result = execute_tool_for_user(name, parsed_args, user.id)
+                # Hard code-level confirmation gate (M4 + M5): Genie MUST show preview
+                # and wait for a separate user 'yes' turn before calling place_order.
+                if name == "place_order" and (previewed_this_turn or not (preview_shown_prev_turn and user_confirmed)):
+                    result = {
+                        "ok": False,
+                        "error": "awaiting_user_confirmation",
+                        "message": (
+                            "Blocked in code: you MUST first call preview_order, show the full preview "
+                            "(items, restaurant, total, ETA, delivery address, confirmation_id) to the user, "
+                            "and WAIT for them to reply 'yes' in a NEW message before calling place_order."
+                        ),
+                    }
+                elif (
+                    name == "place_order"
+                    and bool(parsed_args.get("confirm_high_value"))
+                    and not high_value_warned_prev_turn
+                ):
+                    result = {
+                        "ok": False,
+                        "error": "awaiting_high_value_confirmation",
+                        "message": (
+                            "Blocked in code: this order exceeds INR 2,000. Explicitly warn the user "
+                            "and wait for a second 'yes' confirmation before calling place_order(confirm_high_value=true)."
+                        ),
+                    }
+                else:
+                    result = execute_tool_for_user(name, parsed_args, user.id)
+                    if name == "preview_order" and result.get("ok"):
+                        previewed_this_turn = True
+
                 ok = bool(result.get("ok", True))
                 recorded_tools.append({"id": tc_id, "name": name, "args": parsed_args, "ok": ok, "result": result})
                 yield ("tool_result", {"id": tc_id, "name": name, "ok": ok, "result": result})
