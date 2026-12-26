@@ -142,7 +142,7 @@ Full output saved to [evals/latest_report.json](./evals/latest_report.json).
    - Build: `pip install -r requirements.txt`
    - Start: `uvicorn backend.main:app --host 0.0.0.0 --port $PORT`
    - Health check: `/health`
-   - Env vars: `PYTHON_VERSION=3.12.8`, `DATABASE_URL=<Neon URL>`, `AUTO_SEED=true`, `LLM_PROVIDER=gemini` (or `groq`/`openrouter`), `LLM_API_KEY=<your key>`, `LLM_MODEL=gemini-2.5-flash`
+   - Env vars: `PYTHON_VERSION=3.12.8`, `DATABASE_URL=<Neon URL>`, `AUTO_SEED=true`, `LLM_PROVIDER=gemini` (or `groq`/`openrouter`), `LLM_API_KEY=<your key>`, `LLM_MODEL=gemini-3.5-flash-lite`, `LLM_FALLBACK_MODEL=gemini-3.8-flash`
 4. Verify in an **incognito window** + run `POST <LIVE_URL>/api/eval/token` + connect MCP Inspector to `<LIVE_URL>/mcp`.
 5. Run `python -m evals.run_evals --base-url <LIVE_URL> --limit 40` and paste real numbers into this README.
 
@@ -169,3 +169,8 @@ Full output saved to [evals/latest_report.json](./evals/latest_report.json).
 | 2026-12-25 | Antigravity (Gemini Helium) | Phases 1–4 | Built FastAPI backend (`config`, `database`, `models`, `schemas`, `security`, `seed`, `guardrails`, `commerce`, routers, `main`), zero-build SPA (`frontend/`), `render.yaml`, and 10 pytest tests. |
 | 2026-12-25 | Antigravity (Gemini Helium) | Phases 5–7 | Built stateless Streamable HTTP MCP server (`backend/mcp_server.py`, `mcp 2.4.1`, exact 8 tools), plain-Python Genie agent (`backend/agent.py`, `backend/routers/chat.py`), SSE streaming chat UI with tool-call trace & live cart sync, `evals/run_evals.py`, and 5 new MCP/agent/eval tests (15/15 passing). Fixed `StreamableHTTPSessionManager` single-use lifespan bug caught by pytest. |
 | 2026-12-26 | Antigravity (Gemini Helium) | M6 Live Evals & Fixes | Tested live Gemini models (`gemini-2.5-flash` 404, `gemini-3.8-flash` 503/timeout, `gemini-3.5-flash-lite` 200 OK). Fixed `429` retry/fallback stall, added incremental save + `--resume` to `evals/run_evals.py`, ran 30 live intents (0 violations), manually audited replies, caught 4 step-limit hits (`26/30` true completion), fixed final step to omit `tools` completely, and verified `#5`/`#15`/`#20` live. |
+| 2026-12-26 | Antigravity (Gemini Helium) | Render + Neon Deploy Fixes | Switched seed to chunked multi-row `INSERT ... VALUES` with `COUNT(*)` fast-path; switched Render (Python `3.12.8`) Postgres driver to `psycopg[binary]` v3 with `connect_timeout=15` and `prepare_threshold=None` for Neon SSL + `-pooler`. Added complete bug/fix log in [WALKTHROUGH.md](./WALKTHROUGH.md). |
+
+## Walkthrough Notes
+
+See [WALKTHROUGH.md](./WALKTHROUGH.md) for the complete chronological error/fix log (9 real bugs across environment, dataset, MCP v2, Gemini, evals, and Render/Neon deployment) plus answers to the 3 likely walkthrough questions.
